@@ -70,6 +70,9 @@ class CVConfig:
     # Default Kaggle paths; override these when running locally.
     splits_csv: Path = Path("/kaggle/working/YouTubePredictor/data/split.csv")
     features_csv: Optional[Path] = Path("/kaggle/working/YouTubePredictor/data/features.csv")
+    image_features_csv: Optional[Path] = Path(
+        "/kaggle/working/YouTubePredictor/data/image_features.csv"
+    )
     images_dir: Path = Path(
         "/kaggle/input/datasets/charlottecarretta/youtube-datased-cleaned-with-images/thumbnails"
     )
@@ -99,7 +102,8 @@ class CVConfig:
     use_metadata: bool = True
     use_channel_emb: bool = False
     use_tabular: bool = True
-    tabular_hidden_dim: int = 64
+    use_image_features: bool = True
+    tabular_hidden_dim: int = 128
     channel_emb_dim: int = 32
     category_emb_dim: int = 16
     channel_min_freq: int = 3
@@ -131,6 +135,9 @@ class CVConfig:
         # Normalize string paths passed by callers into Path objects.
         self.splits_csv = Path(self.splits_csv)
         self.features_csv = Path(self.features_csv) if self.features_csv is not None else None
+        self.image_features_csv = (
+            Path(self.image_features_csv) if self.image_features_csv is not None else None
+        )
         self.images_dir = Path(self.images_dir)
         self.output_dir = Path(self.output_dir)
 

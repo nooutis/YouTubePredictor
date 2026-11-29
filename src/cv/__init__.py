@@ -16,7 +16,12 @@ from src.cv.config import (
     resolve_torch_device,
     seed_everything,
 )
-from src.cv.dataset import ThumbnailDataset, build_transforms
+from src.cv.dataset import (
+    DEFAULT_IMAGE_FEATURE_COLS,
+    DEFAULT_TABULAR_COLS,
+    ThumbnailDataset,
+    build_transforms,
+)
 from src.cv.inference import (
     load_ensemble,
     load_model,
@@ -30,6 +35,8 @@ from src.cv.train import run_training, train_one_epoch, validate
 __all__ = [
     "BATCH_SIZE",
     "CVConfig",
+    "DEFAULT_IMAGE_FEATURE_COLS",
+    "DEFAULT_TABULAR_COLS",
     "EPOCHS",
     "IMG_SIZE",
     "LR",

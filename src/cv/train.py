@@ -156,6 +156,18 @@ def _resolve_features_csv(config: CVConfig) -> Optional[Path]:
     return None
 
 
+def _resolve_image_features_csv(config: CVConfig) -> Optional[Path]:
+    """Locate `image_features.csv` from config or alongside `splits_csv`."""
+    if not config.use_tabular or not config.use_image_features:
+        return None
+    if config.image_features_csv is not None and config.image_features_csv.is_file():
+        return config.image_features_csv
+    sibling = config.splits_csv.parent / "image_features.csv"
+    if sibling.is_file():
+        return sibling
+    return None
+
+
 def _cosine_warmup_lambda(
     epoch_idx: int, total_epochs: int, delay_epochs: int, warmup_epochs: int
 ) -> float:
@@ -367,6 +379,7 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
 
     norm_mean, norm_std = resolve_normalization(config.model_name)
     features_csv = _resolve_features_csv(config)
+    image_features_csv = _resolve_image_features_csv(config)
 
     train_ds = ThumbnailDataset(
         splits_csv=config.splits_csv,
@@ -387,6 +400,7 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
         category_col=config.category_col,
         target_cols=config.target_cols,
         features_csv=features_csv,
+        image_features_csv=image_features_csv,
     )
     # Apply min_freq filtering to channel_vocab so rare channels train the <UNK> embedding.
     if config.channel_col in train_ds.df.columns and config.channel_min_freq > 1:
@@ -415,6 +429,7 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
         channel_vocab=train_ds.channel_vocab,
         category_vocab=train_ds.category_vocab,
         features_csv=features_csv,
+        image_features_csv=image_features_csv,
         tabular_cols=train_ds.tabular_cols,
         tabular_stats=train_ds.tabular_stats,
     )
@@ -649,6 +664,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--splits-csv", type=Path, default=None)
     parser.add_argument("--features-csv", type=Path, default=None)
+    parser.add_argument("--image-features-csv", type=Path, default=None)
     parser.add_argument("--images-dir", type=Path, default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--epochs", type=int, default=None)
@@ -667,6 +683,7 @@ def main() -> None:
         yaml_path=args.config_path,
         splits_csv=args.splits_csv,
         features_csv=args.features_csv,
+        image_features_csv=args.image_features_csv,
         images_dir=args.images_dir,
         output_dir=args.output_dir,
         epochs=args.epochs,
