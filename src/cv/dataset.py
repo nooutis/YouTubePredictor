@@ -34,6 +34,33 @@ DEFAULT_TABULAR_COLS: tuple[str, ...] = (
     "title_has_brackets",
     "title_truncated",
 )
+DEFAULT_IMAGE_FEATURE_COLS: tuple[str, ...] = (
+    "brightness",
+    "contrast",
+    "saturation",
+    "colorfulness",
+    "edge_density",
+    "n_faces",
+    "face_area",
+    "face_cx",
+    "face_cy",
+    "emo_angry",
+    "emo_disgust",
+    "emo_fear",
+    "emo_happy",
+    "emo_sad",
+    "emo_surprise",
+    "emo_neutral",
+    "has_text",
+    "n_text_boxes",
+    "n_text_words",
+    "text_area",
+    "text_height",
+    "text_upper_ratio",
+    "text_has_digit",
+    "text_has_exclaim_or_question",
+    "text_title_overlap",
+)
 
 
 def build_vocab(values: pd.Series, min_freq: int = 1) -> dict[str, int]:
@@ -177,6 +204,7 @@ class ThumbnailDataset(Dataset):
         channel_vocab: Optional[dict[str, int]] = None,
         category_vocab: Optional[dict[str, int]] = None,
         features_csv: Optional[str | Path] = None,
+        image_features_csv: Optional[str | Path] = None,
         tabular_cols: Optional[list[str]] = None,
         tabular_stats: Optional[dict[str, list[float]]] = None,
     ) -> None:
@@ -210,21 +238,25 @@ class ThumbnailDataset(Dataset):
             df[self.target_cols[0]] = y_num.astype(float)
             df[self.target_cols[1]] = y_top_num.astype(float)
 
-        if features_csv is not None and Path(features_csv).is_file():
-            feat_df = pd.read_csv(features_csv)
-            if self.id_col in feat_df.columns:
-                feat_df = feat_df.drop_duplicates(subset=[self.id_col])
-                new_cols = [
-                    c for c in feat_df.columns if c == self.id_col or c not in df.columns
-                ]
-                df = df.merge(feat_df[new_cols], on=self.id_col, how="left")
+        merged_any_features = False
+        for csv_path in (features_csv, image_features_csv):
+            if csv_path is not None and Path(csv_path).is_file():
+                feat_df = pd.read_csv(csv_path)
+                if self.id_col in feat_df.columns:
+                    feat_df = feat_df.drop_duplicates(subset=[self.id_col])
+                    new_cols = [
+                        c for c in feat_df.columns if c == self.id_col or c not in df.columns
+                    ]
+                    df = df.merge(feat_df[new_cols], on=self.id_col, how="left")
+                    merged_any_features = True
 
         self.df = df
 
         if tabular_cols is not None:
             self.tabular_cols = [c for c in tabular_cols if c in self.df.columns]
-        elif features_csv is not None and Path(features_csv).is_file():
-            self.tabular_cols = [c for c in DEFAULT_TABULAR_COLS if c in self.df.columns]
+        elif merged_any_features:
+            default_cols = (*DEFAULT_TABULAR_COLS, *DEFAULT_IMAGE_FEATURE_COLS)
+            self.tabular_cols = [c for c in default_cols if c in self.df.columns]
         else:
             self.tabular_cols = []
 

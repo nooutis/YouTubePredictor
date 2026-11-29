@@ -23,11 +23,22 @@ experiments:
     model_name: convnext_tiny
     img_size: 224
     batch_size: 32
-    lr: 0.0002
-    epochs: 15
+    grad_accum_steps: 1
+    lr: 0.0003
+    backbone_lr_mult: 0.05
+    weight_decay: 0.05
+    drop_path_rate: 0.1
+    unfreeze_last_n_blocks: 1
+    freeze_epochs: 2
+    warmup_epochs: 1
+    epochs: 12
+    cls_loss_weight: 0.15
+    auto_pos_weight: false
+    selection_metric: val_mae
+    use_letterbox: false
     seed: 42
     use_hflip: false
-    notes: "Modern CNN (ConvNeXt-Tiny) on Kaggle GPU"
+    notes: "Multimodal ConvNeXt-Tiny regression-primary with partial unfreeze (last stage) + features.csv + image_features.csv"
 
   finetuning_siglip:
     model_name: vit_base_patch16_siglip_224
