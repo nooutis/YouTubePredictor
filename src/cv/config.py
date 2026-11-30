@@ -102,7 +102,7 @@ class CVConfig:
     use_metadata: bool = True
     use_channel_emb: bool = False
     use_tabular: bool = True
-    use_image_features: bool = True
+    use_image_features: bool = False
     tabular_hidden_dim: int = 128
     channel_emb_dim: int = 32
     category_emb_dim: int = 16
