@@ -27,6 +27,7 @@ from src.cv.dataset import (
     resolve_normalization,
 )
 from src.cv.model import ThumbnailRegressor
+from src.cv.text_encoder import load_title_embeddings, precompute_title_embeddings
 
 
 class MultiTaskLoss(nn.Module):
@@ -168,6 +169,63 @@ def _resolve_image_features_csv(config: CVConfig) -> Optional[Path]:
     return None
 
 
+def _resolve_object_features_csv(config: CVConfig) -> Optional[Path]:
+    """Locate `object_features.csv` from config, alongside `splits_csv`, or in outputs."""
+    if not config.use_tabular or not config.use_object_features:
+        return None
+    if config.object_features_csv is not None and config.object_features_csv.is_file():
+        return config.object_features_csv
+    sibling = config.splits_csv.parent / "object_features.csv"
+    if sibling.is_file():
+        return sibling
+    output_sibling = config.output_dir.parent / "object_features.csv"
+    if output_sibling.is_file():
+        return output_sibling
+    print(
+        "[ObjectFeatures] `use_object_features=True` but `object_features.csv` was not found; "
+        "training without object detection features. Generate it with: "
+        f"python -m src.cv.object_features --splits-csv {config.splits_csv} "
+        f"--images-dir {config.images_dir} --out {config.splits_csv.parent / 'object_features.csv'}"
+    )
+    return None
+
+
+def _resolve_title_embeddings(
+    config: CVConfig,
+) -> tuple[Optional[dict[str, np.ndarray]], int, str]:
+    """Load or precompute cached SigLIP title embeddings when enabled."""
+    if not config.use_title_text:
+        return None, 0, ""
+
+    emb_path = config.title_embeddings_path
+    if emb_path is not None and emb_path.is_file():
+        return load_title_embeddings(emb_path)
+
+    titles_csv = config.titles_csv
+    if titles_csv is not None and titles_csv.is_file():
+        target_out = emb_path or (config.output_dir / "title_embeddings.npz")
+        split_ids = set(
+            pd.read_csv(config.splits_csv, usecols=[config.id_col])[config.id_col]
+            .astype(str)
+            .tolist()
+        )
+        precompute_title_embeddings(
+            meta_csv=titles_csv,
+            output_path=target_out,
+            video_ids=split_ids,
+            model_name=config.text_model_name,
+            id_col=config.id_col,
+            device=config.device,
+        )
+        return load_title_embeddings(target_out)
+
+    print(
+        "[Text] No precomputed title embeddings or titles_csv found; "
+        "training without title text modality."
+    )
+    return None, 0, ""
+
+
 def _cosine_warmup_lambda(
     epoch_idx: int, total_epochs: int, delay_epochs: int, warmup_epochs: int
 ) -> float:
@@ -208,7 +266,7 @@ def train_one_epoch(
 
     optimizer.zero_grad(set_to_none=True)
 
-    for step, (images, targets, _, channel_idx, category_idx, tabular) in enumerate(
+    for step, (images, targets, _, channel_idx, category_idx, tabular, title_emb) in enumerate(
         loader, start=1
     ):
         if xm is None:
@@ -217,6 +275,7 @@ def train_one_epoch(
             channel_idx = channel_idx.to(device, non_blocking=True)
             category_idx = category_idx.to(device, non_blocking=True)
             tabular = tabular.to(device, non_blocking=True)
+            title_emb = title_emb.to(device, non_blocking=True)
 
         should_step = (step % accum == 0) or (step == num_batches)
 
@@ -227,6 +286,7 @@ def train_one_epoch(
                     channel_idx=channel_idx,
                     category_idx=category_idx,
                     tabular=tabular,
+                    title_emb=title_emb,
                 )
                 loss, _, _ = criterion(preds, targets, y_mean=y_mean, y_std=y_std)
                 scaled_loss = loss / float(accum)
@@ -244,6 +304,7 @@ def train_one_epoch(
                 channel_idx=channel_idx,
                 category_idx=category_idx,
                 tabular=tabular,
+                title_emb=title_emb,
             )
             loss, _, _ = criterion(preds, targets, y_mean=y_mean, y_std=y_std)
             (loss / float(accum)).backward()
@@ -296,19 +357,21 @@ def validate(
     all_top_prob: list[np.ndarray] = []
     records: list[dict[str, float | str]] = []
 
-    for images, targets, video_ids, channel_idx, category_idx, tabular in loader:
+    for images, targets, video_ids, channel_idx, category_idx, tabular, title_emb in loader:
         if xm is None:
             images = images.to(device, non_blocking=True)
             targets = targets.to(device, non_blocking=True)
             channel_idx = channel_idx.to(device, non_blocking=True)
             category_idx = category_idx.to(device, non_blocking=True)
             tabular = tabular.to(device, non_blocking=True)
+            title_emb = title_emb.to(device, non_blocking=True)
 
         preds = model(
             images,
             channel_idx=channel_idx,
             category_idx=category_idx,
             tabular=tabular,
+            title_emb=title_emb,
         )
         loss, reg_loss, cls_loss = criterion(preds, targets, y_mean=y_mean, y_std=y_std)
         if xm is not None:
@@ -380,6 +443,8 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
     norm_mean, norm_std = resolve_normalization(config.model_name)
     features_csv = _resolve_features_csv(config)
     image_features_csv = _resolve_image_features_csv(config)
+    object_features_csv = _resolve_object_features_csv(config)
+    title_embeddings, title_emb_dim, resolved_text_model = _resolve_title_embeddings(config)
 
     train_ds = ThumbnailDataset(
         splits_csv=config.splits_csv,
@@ -401,6 +466,9 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
         target_cols=config.target_cols,
         features_csv=features_csv,
         image_features_csv=image_features_csv,
+        object_features_csv=object_features_csv,
+        title_embeddings=title_embeddings,
+        title_emb_dim=title_emb_dim,
     )
     # Apply min_freq filtering to channel_vocab so rare channels train the <UNK> embedding.
     if config.channel_col in train_ds.df.columns and config.channel_min_freq > 1:
@@ -408,7 +476,7 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
             train_ds.df[config.channel_col], min_freq=config.channel_min_freq
         )
 
-    # Reuse train vocabularies and tabular stats on validation to avoid data leakage.
+    # Reuse train vocabularies, tabular stats, and default text vector on val to avoid leakage.
     val_ds = ThumbnailDataset(
         splits_csv=config.splits_csv,
         images_dir=config.images_dir,
@@ -430,8 +498,12 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
         category_vocab=train_ds.category_vocab,
         features_csv=features_csv,
         image_features_csv=image_features_csv,
+        object_features_csv=object_features_csv,
         tabular_cols=train_ds.tabular_cols,
         tabular_stats=train_ds.tabular_stats,
+        title_embeddings=title_embeddings,
+        title_emb_dim=train_ds.title_emb_dim,
+        title_emb_default=train_ds.title_emb_default,
     )
 
     if config.standardize_y and train_ds.has_targets and len(train_ds) > 0:
@@ -487,6 +559,9 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
         category_emb_dim=config.category_emb_dim,
         num_tabular_features=len(train_ds.tabular_cols),
         tabular_hidden_dim=config.tabular_hidden_dim,
+        text_emb_dim=train_ds.title_emb_dim,
+        text_hidden_dim=config.text_hidden_dim,
+        use_vl_alignment=config.use_vl_alignment,
     ).to(device)
 
     criterion = MultiTaskLoss(
@@ -526,6 +601,7 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
         f"bs={config.batch_size}x{config.grad_accum_steps} | epochs={config.epochs} | "
         f"train={len(train_ds)} | val={len(val_ds)} | use_ch={config.use_channel_emb} | "
         f"categories={len(train_ds.category_vocab)} | tabular={len(train_ds.tabular_cols)} | "
+        f"text_dim={train_ds.title_emb_dim} vl_align={model.vl_alignment_enabled} | "
         f"y_mean={y_mean:.3f} y_std={y_std:.3f} | cls_w={config.cls_loss_weight} pos_w={pos_w_val:.2f} | "
         f"freeze={config.freeze_epochs} unfreeze_blocks={config.unfreeze_last_n_blocks} | "
         f"select={config.selection_metric} patience={config.early_stopping_patience}"
@@ -609,6 +685,16 @@ def run_training(config: CVConfig) -> tuple[Path, Path]:
                     "tabular_cols": train_ds.tabular_cols,
                     "tabular_stats": train_ds.tabular_stats,
                     "tabular_hidden_dim": config.tabular_hidden_dim,
+                    "text_emb_dim": train_ds.title_emb_dim,
+                    "text_hidden_dim": config.text_hidden_dim,
+                    "text_model_name": resolved_text_model or config.text_model_name,
+                    "use_vl_alignment": bool(model.vl_alignment_enabled),
+                    "vl_interact_dim": model.vl_interact_dim,
+                    "title_emb_default": (
+                        train_ds.title_emb_default.tolist()
+                        if train_ds.title_emb_default is not None
+                        else None
+                    ),
                     "use_letterbox": config.use_letterbox,
                     "y_mean": y_mean,
                     "y_std": y_std,
@@ -665,6 +751,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--splits-csv", type=Path, default=None)
     parser.add_argument("--features-csv", type=Path, default=None)
     parser.add_argument("--image-features-csv", type=Path, default=None)
+    parser.add_argument("--object-features-csv", type=Path, default=None)
+    parser.add_argument("--use-object-features", action="store_true", default=None)
+    parser.add_argument("--titles-csv", type=Path, default=None)
+    parser.add_argument("--title-embeddings-path", type=Path, default=None)
     parser.add_argument("--images-dir", type=Path, default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--epochs", type=int, default=None)
@@ -684,6 +774,10 @@ def main() -> None:
         splits_csv=args.splits_csv,
         features_csv=args.features_csv,
         image_features_csv=args.image_features_csv,
+        object_features_csv=args.object_features_csv,
+        use_object_features=True if args.use_object_features else None,
+        titles_csv=args.titles_csv,
+        title_embeddings_path=args.title_embeddings_path,
         images_dir=args.images_dir,
         output_dir=args.output_dir,
         epochs=args.epochs,

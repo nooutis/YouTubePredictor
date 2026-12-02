@@ -73,6 +73,15 @@ class CVConfig:
     image_features_csv: Optional[Path] = Path(
         "/kaggle/working/YouTubePredictor/data/image_features.csv"
     )
+    object_features_csv: Optional[Path] = Path(
+        "/kaggle/working/YouTubePredictor/data/object_features.csv"
+    )
+    titles_csv: Optional[Path] = Path(
+        "/kaggle/input/datasets/charlottecarretta/youtube-datased-cleaned-with-images/youtube_dataset_local_images.csv"
+    )
+    title_embeddings_path: Optional[Path] = Path(
+        "/kaggle/working/outputs/title_embeddings_siglip2.npz"
+    )
     images_dir: Path = Path(
         "/kaggle/input/datasets/charlottecarretta/youtube-datased-cleaned-with-images/thumbnails"
     )
@@ -103,7 +112,12 @@ class CVConfig:
     use_channel_emb: bool = False
     use_tabular: bool = True
     use_image_features: bool = False
+    use_object_features: bool = False
     tabular_hidden_dim: int = 128
+    use_title_text: bool = True
+    text_model_name: str = "google/siglip2-base-patch16-384"
+    text_hidden_dim: int = 128
+    use_vl_alignment: bool = True
     channel_emb_dim: int = 32
     category_emb_dim: int = 16
     channel_min_freq: int = 3
@@ -137,6 +151,15 @@ class CVConfig:
         self.features_csv = Path(self.features_csv) if self.features_csv is not None else None
         self.image_features_csv = (
             Path(self.image_features_csv) if self.image_features_csv is not None else None
+        )
+        self.object_features_csv = (
+            Path(self.object_features_csv) if self.object_features_csv is not None else None
+        )
+        self.titles_csv = Path(self.titles_csv) if self.titles_csv is not None else None
+        self.title_embeddings_path = (
+            Path(self.title_embeddings_path)
+            if self.title_embeddings_path is not None
+            else None
         )
         self.images_dir = Path(self.images_dir)
         self.output_dir = Path(self.output_dir)

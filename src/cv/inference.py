@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 from PIL import Image
 import torch
 import torch.nn as nn
@@ -19,6 +20,7 @@ from src.cv.dataset import (
     resolve_normalization,
 )
 from src.cv.model import ThumbnailRegressor
+from src.cv.text_encoder import DEFAULT_TEXT_MODEL_NAME, encode_single_title
 
 
 def load_model(
@@ -50,6 +52,12 @@ def load_model(
         tabular_cols = list(checkpoint.get("tabular_cols", []))
         tabular_stats = checkpoint.get("tabular_stats")
         tabular_hidden_dim = int(checkpoint.get("tabular_hidden_dim", 64))
+        text_emb_dim = int(checkpoint.get("text_emb_dim", 0))
+        text_hidden_dim = int(checkpoint.get("text_hidden_dim", 128))
+        text_model_name = str(checkpoint.get("text_model_name", ""))
+        use_vl_alignment = bool(checkpoint.get("use_vl_alignment", False))
+        vl_interact_dim = int(checkpoint.get("vl_interact_dim", 64))
+        title_emb_default = checkpoint.get("title_emb_default")
         use_letterbox = bool(checkpoint.get("use_letterbox", True))
         y_mean = float(checkpoint.get("y_mean", 0.0))
         y_std = float(checkpoint.get("y_std", 1.0))
@@ -71,6 +79,12 @@ def load_model(
         tabular_cols = []
         tabular_stats = None
         tabular_hidden_dim = 64
+        text_emb_dim = 0
+        text_hidden_dim = 128
+        text_model_name = ""
+        use_vl_alignment = False
+        vl_interact_dim = 64
+        title_emb_default = None
         use_letterbox = True
         y_mean = 0.0
         y_std = 1.0
@@ -94,6 +108,10 @@ def load_model(
         category_emb_dim=category_emb_dim,
         num_tabular_features=len(tabular_cols),
         tabular_hidden_dim=tabular_hidden_dim,
+        text_emb_dim=text_emb_dim,
+        text_hidden_dim=text_hidden_dim,
+        use_vl_alignment=use_vl_alignment,
+        vl_interact_dim=vl_interact_dim,
     )
     model.load_state_dict(state_dict)
     model.to(target_device)
@@ -104,6 +122,13 @@ def load_model(
     model.category_vocab = category_vocab  # type: ignore[attr-defined]
     model.tabular_cols = tabular_cols  # type: ignore[attr-defined]
     model.tabular_stats = tabular_stats  # type: ignore[attr-defined]
+    model.text_emb_dim = text_emb_dim  # type: ignore[attr-defined]
+    model.text_model_name = text_model_name  # type: ignore[attr-defined]
+    model.title_emb_default = (  # type: ignore[attr-defined]
+        np.asarray(title_emb_default, dtype=np.float32)
+        if title_emb_default is not None
+        else None
+    )
     model.use_letterbox = use_letterbox  # type: ignore[attr-defined]
     model.y_mean = y_mean  # type: ignore[attr-defined]
     model.y_std = y_std  # type: ignore[attr-defined]
@@ -147,6 +172,39 @@ def _build_tabular_tensor(
     return torch.tensor([row], dtype=torch.float32, device=device)
 
 
+def _build_title_emb_tensor(
+    model: nn.Module,
+    title: Optional[str],
+    title_emb: Optional[np.ndarray | torch.Tensor],
+    device: torch.device,
+) -> Optional[torch.Tensor]:
+    """Resolve a `(1, text_emb_dim)` tensor from precomputed vector, raw title, or train mean."""
+    text_emb_dim = int(getattr(model, "text_emb_dim", 0))
+    if text_emb_dim <= 0:
+        return None
+
+    if title_emb is not None:
+        if isinstance(title_emb, torch.Tensor):
+            vec = title_emb.detach().to(device=device, dtype=torch.float32)
+        else:
+            vec = torch.tensor(np.asarray(title_emb, dtype=np.float32), device=device)
+        return vec.unsqueeze(0) if vec.ndim == 1 else vec
+
+    if title is not None and str(title).strip():
+        text_model_name = getattr(model, "text_model_name", "") or DEFAULT_TEXT_MODEL_NAME
+        vec_np = encode_single_title(
+            str(title),
+            model_name=text_model_name,
+            device=str(device),
+        )
+        return torch.tensor(vec_np, dtype=torch.float32, device=device).unsqueeze(0)
+
+    default_vec = getattr(model, "title_emb_default", None)
+    if default_vec is not None:
+        return torch.tensor(default_vec, dtype=torch.float32, device=device).unsqueeze(0)
+    return torch.zeros((1, text_emb_dim), dtype=torch.float32, device=device)
+
+
 @torch.no_grad()
 def predict_thumbnail(
     image: str | Path | Image.Image,
@@ -157,6 +215,8 @@ def predict_thumbnail(
     channel_title: Optional[str] = None,
     category: Optional[str] = None,
     tabular_features: Optional[dict[str, float]] = None,
+    title: Optional[str] = None,
+    title_emb: Optional[np.ndarray | torch.Tensor] = None,
 ) -> dict[str, float]:
     """Predict `pred_y` (regression) and `pred_y_top` (top-quartile probability)."""
     if model is None:
@@ -204,12 +264,14 @@ def predict_thumbnail(
     channel_idx = torch.tensor([ch_id], dtype=torch.long, device=target_device)
     category_idx = torch.tensor([cat_id], dtype=torch.long, device=target_device)
     tabular_tensor = _build_tabular_tensor(model, tabular_features, target_device)
+    title_emb_tensor = _build_title_emb_tensor(model, title, title_emb, target_device)
 
     raw_out = model(
         tensor,
         channel_idx=channel_idx,
         category_idx=category_idx,
         tabular=tabular_tensor,
+        title_emb=title_emb_tensor,
     ).squeeze(0)
     pred_y = float(raw_out[0].cpu().item()) * y_std + y_mean
     pred_y_top = float(torch.sigmoid(raw_out[1]).cpu().item())
@@ -226,6 +288,8 @@ def predict(
     channel_title: Optional[str] = None,
     category: Optional[str] = None,
     tabular_features: Optional[dict[str, float]] = None,
+    title: Optional[str] = None,
+    title_emb: Optional[np.ndarray | torch.Tensor] = None,
 ) -> dict[str, float]:
     """Convenience wrapper for single-image inference from disk paths."""
     return predict_thumbnail(
@@ -235,6 +299,8 @@ def predict(
         channel_title=channel_title,
         category=category,
         tabular_features=tabular_features,
+        title=title,
+        title_emb=title_emb,
     )
 
 
@@ -248,6 +314,8 @@ def predict_ensemble(
     channel_title: Optional[str] = None,
     category: Optional[str] = None,
     tabular_features: Optional[dict[str, float]] = None,
+    title: Optional[str] = None,
+    title_emb: Optional[np.ndarray | torch.Tensor] = None,
 ) -> dict[str, float | int]:
     """Weighted average of `pred_y` and `pred_y_top` across multiple fold models."""
     if models is None:
@@ -270,6 +338,25 @@ def predict_ensemble(
             raise ValueError("Sum of `weights` must be positive.")
         norm_weights = [float(w) / w_sum for w in weights]
 
+    # Encode raw title once if models share the same text encoder and caller passed `title`.
+    resolved_title_emb = title_emb
+    if (
+        resolved_title_emb is None
+        and title is not None
+        and str(title).strip()
+    ):
+        text_models = {
+            (getattr(m, "text_model_name", "") or DEFAULT_TEXT_MODEL_NAME)
+            for (m, _, _) in loaded
+            if int(getattr(m, "text_emb_dim", 0)) > 0
+        }
+        if len(text_models) == 1:
+            resolved_title_emb = encode_single_title(
+                str(title),
+                model_name=next(iter(text_models)),
+                device=str(loaded[0][2]),
+            )
+
     preds = [
         predict_thumbnail(
             image=image,
@@ -279,6 +366,8 @@ def predict_ensemble(
             channel_title=channel_title,
             category=category,
             tabular_features=tabular_features,
+            title=title,
+            title_emb=resolved_title_emb,
         )
         for (m, sz, dev) in loaded
     ]

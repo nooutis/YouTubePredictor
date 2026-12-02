@@ -14,6 +14,7 @@ from torch.utils.data import Dataset
 from torchvision import transforms
 
 from src.cv.config import IMG_SIZE
+from src.cv.object_features import DEFAULT_OBJECT_FEATURE_COLS
 
 # Standard ImageNet statistics used as fallback when model config is unavailable.
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
@@ -205,8 +206,12 @@ class ThumbnailDataset(Dataset):
         category_vocab: Optional[dict[str, int]] = None,
         features_csv: Optional[str | Path] = None,
         image_features_csv: Optional[str | Path] = None,
+        object_features_csv: Optional[str | Path] = None,
         tabular_cols: Optional[list[str]] = None,
         tabular_stats: Optional[dict[str, list[float]]] = None,
+        title_embeddings: Optional[dict[str, np.ndarray]] = None,
+        title_emb_dim: int = 0,
+        title_emb_default: Optional[np.ndarray] = None,
     ) -> None:
         self.images_dir = Path(images_dir)
         self.split = split
@@ -239,7 +244,7 @@ class ThumbnailDataset(Dataset):
             df[self.target_cols[1]] = y_top_num.astype(float)
 
         merged_any_features = False
-        for csv_path in (features_csv, image_features_csv):
+        for csv_path in (features_csv, image_features_csv, object_features_csv):
             if csv_path is not None and Path(csv_path).is_file():
                 feat_df = pd.read_csv(csv_path)
                 if self.id_col in feat_df.columns:
@@ -255,7 +260,11 @@ class ThumbnailDataset(Dataset):
         if tabular_cols is not None:
             self.tabular_cols = [c for c in tabular_cols if c in self.df.columns]
         elif merged_any_features:
-            default_cols = (*DEFAULT_TABULAR_COLS, *DEFAULT_IMAGE_FEATURE_COLS)
+            default_cols = (
+                *DEFAULT_TABULAR_COLS,
+                *DEFAULT_IMAGE_FEATURE_COLS,
+                *DEFAULT_OBJECT_FEATURE_COLS,
+            )
             self.tabular_cols = [c for c in default_cols if c in self.df.columns]
         else:
             self.tabular_cols = []
@@ -296,6 +305,42 @@ class ThumbnailDataset(Dataset):
         else:
             self.category_vocab = {UNK_TOKEN: 0}
 
+        if title_embeddings:
+            inferred_dim = title_emb_dim or len(next(iter(title_embeddings.values())))
+            self.title_emb_dim = int(inferred_dim)
+            vids_str = self.df[self.id_col].astype(str).tolist()
+
+            if title_emb_default is not None:
+                default_vec = np.asarray(title_emb_default, dtype=np.float32)
+            else:
+                matched = [
+                    np.asarray(title_embeddings[v], dtype=np.float32)
+                    for v in vids_str
+                    if v in title_embeddings
+                ]
+                if matched:
+                    mean_vec = np.mean(matched, axis=0, dtype=np.float64)
+                    norm = float(np.linalg.norm(mean_vec))
+                    default_vec = (
+                        (mean_vec / max(norm, 1e-8)).astype(np.float32)
+                        if norm > 1e-8
+                        else np.zeros(self.title_emb_dim, dtype=np.float32)
+                    )
+                else:
+                    default_vec = np.zeros(self.title_emb_dim, dtype=np.float32)
+
+            self.title_emb_default: Optional[np.ndarray] = default_vec
+            emb_mat = np.tile(default_vec, (len(self.df), 1)).astype(np.float32)
+            for idx_row, vid in enumerate(vids_str):
+                vec = title_embeddings.get(vid)
+                if vec is not None:
+                    emb_mat[idx_row] = np.asarray(vec, dtype=np.float32)
+            self.title_emb_matrix = emb_mat
+        else:
+            self.title_emb_dim = 0
+            self.title_emb_default = None
+            self.title_emb_matrix = np.zeros((len(self.df), 0), dtype=np.float32)
+
     def __len__(self) -> int:
         return len(self.df)
 
@@ -326,7 +371,7 @@ class ThumbnailDataset(Dataset):
 
     def __getitem__(
         self, idx: int
-    ) -> tuple[torch.Tensor, torch.Tensor, str, int, int, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, str, int, int, torch.Tensor, torch.Tensor]:
         row = self.df.iloc[idx]
         video_id = str(row[self.id_col])
         img_path = self._resolve_image_path(row)
@@ -347,4 +392,13 @@ class ThumbnailDataset(Dataset):
         channel_idx = self._encode_meta(row, self.channel_col, self.channel_vocab)
         category_idx = self._encode_meta(row, self.category_col, self.category_vocab)
         tabular_tensor = torch.tensor(self.tabular_matrix[idx], dtype=torch.float32)
-        return tensor, targets, video_id, channel_idx, category_idx, tabular_tensor
+        title_emb_tensor = torch.tensor(self.title_emb_matrix[idx], dtype=torch.float32)
+        return (
+            tensor,
+            targets,
+            video_id,
+            channel_idx,
+            category_idx,
+            tabular_tensor,
+            title_emb_tensor,
+        )

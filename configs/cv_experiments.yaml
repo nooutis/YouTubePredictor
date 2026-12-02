@@ -36,9 +36,13 @@ experiments:
     auto_pos_weight: false
     selection_metric: val_mae
     use_letterbox: false
+    use_title_text: true
+    text_model_name: google/siglip2-base-patch16-384
+    text_hidden_dim: 128
+    use_vl_alignment: false
     seed: 42
     use_hflip: false
-    notes: "Multimodal ConvNeXt-Tiny regression-primary with partial unfreeze (last stage) + features.csv + image_features.csv"
+    notes: "Multimodal ConvNeXt-Tiny regression-primary with partial unfreeze (last stage) + features.csv + image_features.csv + title text"
 
   finetuning_siglip:
     model_name: vit_base_patch16_siglip_224
@@ -57,9 +61,13 @@ experiments:
     auto_pos_weight: false
     selection_metric: val_mae
     use_letterbox: false
+    use_title_text: true
+    text_model_name: google/siglip2-base-patch16-384
+    text_hidden_dim: 128
+    use_vl_alignment: true
     seed: 42
     use_hflip: false
-    notes: "Multimodal SigLIP-224 regression-primary with partial unfreeze (last 3 blocks) + features.csv"
+    notes: "Multimodal SigLIP-224 regression-primary with partial unfreeze (last 3 blocks) + features.csv + title VL fusion"
 
   finetuning_siglip_384:
     model_name: vit_base_patch16_siglip_384
@@ -78,6 +86,62 @@ experiments:
     auto_pos_weight: false
     selection_metric: val_mae
     use_letterbox: false
+    use_title_text: true
+    text_model_name: google/siglip2-base-patch16-384
+    text_hidden_dim: 128
+    use_vl_alignment: true
     seed: 42
     use_hflip: false
-    notes: "Multimodal SigLIP-384 regression-primary with partial unfreeze (last 3 blocks) + features.csv"
+    notes: "Multimodal SigLIP-384 regression-primary with partial unfreeze (last 3 blocks) + features.csv + title VL fusion"
+
+  finetuning_siglip_384_objects:
+    model_name: vit_base_patch16_siglip_384
+    img_size: 384
+    batch_size: 8
+    grad_accum_steps: 2
+    lr: 0.0003
+    backbone_lr_mult: 0.003333
+    weight_decay: 0.05
+    drop_path_rate: 0.1
+    unfreeze_last_n_blocks: 3
+    freeze_epochs: 2
+    warmup_epochs: 1
+    epochs: 12
+    cls_loss_weight: 0.15
+    auto_pos_weight: false
+    selection_metric: val_mae
+    use_letterbox: false
+    use_object_features: true
+    use_title_text: true
+    text_model_name: google/siglip2-base-patch16-384
+    text_hidden_dim: 128
+    use_vl_alignment: true
+    seed: 42
+    use_hflip: false
+    notes: "Multimodal SigLIP-384 regression-primary + features.csv + object_features.csv + title VL fusion"
+
+  convnext_tiny_objects:
+    model_name: convnext_tiny
+    img_size: 224
+    batch_size: 32
+    grad_accum_steps: 1
+    lr: 0.0003
+    backbone_lr_mult: 0.05
+    weight_decay: 0.05
+    drop_path_rate: 0.1
+    unfreeze_last_n_blocks: 1
+    freeze_epochs: 2
+    warmup_epochs: 1
+    epochs: 12
+    cls_loss_weight: 0.15
+    auto_pos_weight: false
+    selection_metric: val_mae
+    use_letterbox: false
+    use_object_features: true
+    use_title_text: true
+    text_model_name: google/siglip2-base-patch16-384
+    text_hidden_dim: 128
+    use_vl_alignment: false
+    seed: 42
+    use_hflip: false
+    notes: "Multimodal ConvNeXt-Tiny regression-primary + features.csv + object_features.csv + title text"
