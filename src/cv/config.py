@@ -136,7 +136,7 @@ class CVConfig:
     grad_accum_steps: int = 1
     grad_clip_norm: float = 1.0
     early_stopping_patience: int = 4
-    selection_metric: str = "val_mae"
+    selection_metric: str = "val_rmse"
 
     # AdamW optimizer settings and training schedule length.
     lr: float = LR

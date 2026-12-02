@@ -34,7 +34,7 @@ experiments:
     epochs: 12
     cls_loss_weight: 0.15
     auto_pos_weight: false
-    selection_metric: val_mae
+    selection_metric: val_rmse
     use_letterbox: false
     use_title_text: true
     text_model_name: google/siglip2-base-patch16-384
@@ -59,7 +59,7 @@ experiments:
     epochs: 12
     cls_loss_weight: 0.15
     auto_pos_weight: false
-    selection_metric: val_mae
+    selection_metric: val_rmse
     use_letterbox: false
     use_title_text: true
     text_model_name: google/siglip2-base-patch16-384
@@ -84,7 +84,7 @@ experiments:
     epochs: 12
     cls_loss_weight: 0.15
     auto_pos_weight: false
-    selection_metric: val_mae
+    selection_metric: val_rmse
     use_letterbox: false
     use_title_text: true
     text_model_name: google/siglip2-base-patch16-384
@@ -109,7 +109,7 @@ experiments:
     epochs: 12
     cls_loss_weight: 0.15
     auto_pos_weight: false
-    selection_metric: val_mae
+    selection_metric: val_rmse
     use_letterbox: false
     use_object_features: true
     use_title_text: true
@@ -135,7 +135,7 @@ experiments:
     epochs: 12
     cls_loss_weight: 0.15
     auto_pos_weight: false
-    selection_metric: val_mae
+    selection_metric: val_rmse
     use_letterbox: false
     use_object_features: true
     use_title_text: true
