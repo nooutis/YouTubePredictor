@@ -1,0 +1,20 @@
+{
+  "id": "charlottecarretta/youtube-predictor-hpo",
+  "title": "YouTube Predictor HPO",
+  "code_file": "hpo_tuning.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "keywords": [
+    "gpu"
+  ],
+  "dataset_sources": [
+    "charlottecarretta/youtube-datased-cleaned-with-images"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

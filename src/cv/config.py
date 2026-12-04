@@ -105,34 +105,34 @@ class CVConfig:
     # Backbone name from timm, multimodal metadata fusion, and two-branch MLP head.
     model_name: str = MODEL_NAME
     pretrained: bool = True
-    dropout: float = 0.2
-    drop_path_rate: float = 0.1
-    head_hidden_dim: int = 256
+    dropout: float = 0.4
+    drop_path_rate: float = 0.05
+    head_hidden_dim: int = 512
     use_metadata: bool = True
     use_channel_emb: bool = False
     use_tabular: bool = True
     use_image_features: bool = False
     use_object_features: bool = False
-    tabular_hidden_dim: int = 128
+    tabular_hidden_dim: int = 256
     use_title_text: bool = True
     text_model_name: str = "google/siglip2-base-patch16-384"
-    text_hidden_dim: int = 128
-    use_vl_alignment: bool = True
+    text_hidden_dim: int = 64
+    use_vl_alignment: bool = False
     channel_emb_dim: int = 32
     category_emb_dim: int = 16
     channel_min_freq: int = 3
 
     # Multi-task loss and target scaling settings (regression-primary).
-    cls_loss_weight: float = 0.15
-    reg_loss_beta: float = 1.0
+    cls_loss_weight: float = 0.05
+    reg_loss_beta: float = 0.5
     standardize_y: bool = True
     auto_pos_weight: bool = False
 
     # Fine-tuning schedule: freeze backbone first, then partial unfreeze with warmup + differential LR.
-    freeze_epochs: int = 2
+    freeze_epochs: int = 1
     warmup_epochs: int = 1
-    backbone_lr_mult: float = 0.1
-    unfreeze_last_n_blocks: int = 3
+    backbone_lr_mult: float = 0.00329
+    unfreeze_last_n_blocks: int = 6
     grad_accum_steps: int = 1
     grad_clip_norm: float = 1.0
     early_stopping_patience: int = 4
@@ -140,7 +140,7 @@ class CVConfig:
 
     # AdamW optimizer settings and training schedule length.
     lr: float = LR
-    weight_decay: float = 0.05
+    weight_decay: float = 0.0807
     epochs: int = EPOCHS
     seed: int = SEED
     device: str = field(default_factory=default_device)
